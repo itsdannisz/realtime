@@ -1417,6 +1417,10 @@
         <div class="form-group">
           <textarea id="noticeMsgInput" placeholder="Mensagem para aparecer no painel de todos..." rows="2" required></textarea>
         </div>
+        <div class="form-group" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="noticeTipo" aria-label="Tipo do comunicado" style="flex:1; min-width:130px;"><option value="aviso">📢 Aviso</option><option value="reuniao">📅 Reunião</option><option value="novidade">✨ Novidade</option></select>
+          <select id="noticeValid" aria-label="Por quanto tempo vale" style="flex:1; min-width:150px;"><option value="1">Vale só hoje</option><option value="3">Vale 3 dias</option><option value="7" selected>Vale 1 semana</option><option value="0">Até eu apagar</option></select>
+        </div>
         <div style="display:flex; justify-content:flex-end;">
           <button type="submit" class="btn-laranja" style="width:auto; padding:6px 14px; font-size:12px;">Publicar Comunicado</button>
         </div>
@@ -1458,6 +1462,10 @@
     <form id="formPublicar">
       <div class="form-group"><input type="text" id="pubTitulo" placeholder="Título (Ex: Reunião geral)" maxlength="120" required></div>
       <div class="form-group"><textarea id="pubMsg" placeholder="Mensagem para toda a equipe..." rows="4" maxlength="1000" required></textarea></div>
+      <div class="form-group" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="pubTipo" aria-label="Tipo do comunicado" style="flex:1; min-width:130px;"><option value="aviso">📢 Aviso</option><option value="reuniao">📅 Reunião</option><option value="novidade">✨ Novidade</option></select>
+          <select id="pubValid" aria-label="Por quanto tempo vale" style="flex:1; min-width:150px;"><option value="1">Vale só hoje</option><option value="3">Vale 3 dias</option><option value="7" selected>Vale 1 semana</option><option value="0">Até eu apagar</option></select>
+        </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
         <button type="button" class="btn" data-close>Cancelar</button>
         <button type="submit" class="btn-laranja" id="pubEnviar" style="width:auto; padding:8px 18px;">Publicar</button>
@@ -2043,13 +2051,18 @@
     }
 
     // Publica um comunicado para a equipe (usado pela Central e pelo botão do sino)
-    async function publicarComunicado(inTitulo, inMsg) {
+    async function publicarComunicado(inTitulo, inMsg, selTipo, selValid) {
       const title = inTitulo.value.trim().slice(0, 120);
       const message = inMsg.value.trim().slice(0, 1000);
       if (!title || !message) return false;
       if (!isAdminUser) { showToast('Só a gestão pode publicar comunicados.'); return false; }
       if (!sbClient || currentUserId === 'guest') { showToast('Entre com a sua conta para publicar comunicados.'); return false; }
-      const { error } = await sbClient.from('bh_announcements').insert({ title, message });
+      const tipo = selTipo ? selTipo.value : 'aviso';
+      const dias = selValid ? parseInt(selValid.value, 10) : 0;
+      const extra = { tipo };
+      if (dias > 0) { const f = new Date(); f.setDate(f.getDate() + dias - 1); f.setHours(23, 59, 59, 0); extra.expira_em = f.toISOString(); }
+      let { error } = await sbClient.from('bh_announcements').insert({ title, message, ...extra });
+      if (error && /column|schema/i.test(error.message || '')) ({ error } = await sbClient.from('bh_announcements').insert({ title, message }));
       if (error) { showToast('Não consegui publicar: ' + (error.message || 'sem permissão')); return false; }
       inTitulo.value = ''; inMsg.value = '';
       await loadAnnouncements();
@@ -4458,10 +4471,11 @@ async function executarCheckInInterno(forcarInicio = false, horaFixa = null) {
     }
 
     async function buscarComunicados() {
-      const { data, error } = await sbClient.from('bh_announcements')
-        .select('id, title, message, created_at').order('created_at', { ascending: false }).limit(20);
-      if (error) throw error;
-      return data || [];
+      let r = await sbClient.from('bh_announcements').select('id, title, message, created_at, expira_em, tipo')
+        .or('expira_em.is.null,expira_em.gt.' + new Date().toISOString()).order('created_at', { ascending: false }).limit(20);
+      if (r.error) r = await sbClient.from('bh_announcements').select('id, title, message, created_at').order('created_at', { ascending: false }).limit(20);
+      if (r.error) throw r.error;
+      return r.data || [];
     }
 
     // ===== SOM DA NOTIFICAÇÃO (gerado no navegador, sem arquivo) =====
@@ -4694,7 +4708,8 @@ function testarSom() {
       });
 
       (sharedAnnouncements || []).forEach(a => {
-        itens.push({ key: 'a:' + a.id, tipo: 'aviso', id: a.id, title: a.title, message: a.message, ts: a.created_at ? new Date(a.created_at).getTime() : 0 });
+        if (a.expira_em && new Date(a.expira_em).getTime() <= Date.now()) return; // vencido: some para todos
+        itens.push({ key: 'a:' + a.id, tipo: 'aviso', sub: a.tipo || 'aviso', expira: a.expira_em || null, id: a.id, title: a.title, message: a.message, ts: a.created_at ? new Date(a.created_at).getTime() : 0 });
       });
       return itens;
     }
@@ -4747,19 +4762,32 @@ function testarSom() {
       const historico = todas.filter(n => st.read[n.key] && !st.cleared[n.key]);
 
       const fmt = (ts) => ts ? new Date(ts).toLocaleDateString('pt-BR') + ' ' + new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      const ICON = { aviso: '📢', reuniao: '📅', novidade: '✨' };
       const card = (n, lida) => {
         const del = (isAdminUser && n.tipo === 'aviso')
-          ? `<button class="btn" style="padding:2px 6px; color:var(--neg);" title="Apagar para toda a equipe" data-id="${esc(n.id)}" onclick="deleteAnnouncement(this.dataset.id)">✕</button>` : '';
+          ? `<button class="btn" style="padding:2px 6px; color:var(--neg);" title="Apagar para toda a equipe" aria-label="Apagar para toda a equipe" data-id="${esc(n.id)}" onclick="deleteAnnouncement(this.dataset.id)">🗑</button>` : '';
         const ok = lida ? '' : `<button class="btn" style="padding:2px 6px;" title="Marcar como lida" data-key="${esc(n.key)}" onclick="marcarNotifLida(this.dataset.key)">✓</button>`;
-        return `<div class="holiday-item" style="${lida ? 'opacity:.7;' : ''}">
-          <div><strong style="color:var(--c-laranja);">${esc(n.title)}</strong>
+        const ic = n.tipo === 'aviso' ? (ICON[n.sub] || '📢') : '🎂';
+        const ate = n.expira ? ' · vale até ' + new Date(n.expira).toLocaleDateString('pt-BR') : '';
+        return `<div class="holiday-item" style="gap:10px; ${lida ? 'opacity:.65;' : ''}">
+          <span style="font-size:18px; align-self:flex-start;">${ic}</span>
+          <div style="flex:1;"><strong style="color:var(--c-laranja);">${esc(_semEmoji(n.title))}</strong>
             <div style="font-size: 12px; margin-top:2px;">${esc(n.message)}</div>
-            <div class="muted" style="font-size: 12px; margin-top:3px;">${fmt(n.ts)}</div></div>
-          <div style="display:flex; gap:4px;">${ok}${del}</div></div>`;
+            <div class="muted" style="font-size: 11px; margin-top:3px;">${fmt(n.ts)}${ate}</div></div>
+          <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${del}</div></div>`;
       };
+      const grupo = (ts) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return ts >= d0.getTime() ? 'Hoje' : (ts >= d0.getTime() - 6 * 86400000 ? 'Esta semana' : 'Anteriores'); };
 
-      if (noticeBox) noticeBox.innerHTML = novas.length ? novas.map(n => card(n, false)).join('') : '<span class="muted" style="font-size:12px;">Nenhuma notificação nova.</span>';
-      if (histBox) histBox.innerHTML = historico.length ? historico.map(n => card(n, true)).join('') : '<span class="muted" style="font-size:12px;">Nada no histórico.</span>';
+      if (noticeBox) noticeBox.innerHTML = novas.length ? novas.sort((a, b) => b.ts - a.ts).map(n => card(n, false)).join('') : '<span class="muted" style="font-size:12px;">Nenhuma notificação nova.</span>';
+      if (histBox) {
+        historico.sort((a, b) => b.ts - a.ts);
+        const lista = window._histMais ? historico : historico.slice(0, 3);
+        let ult = '';
+        histBox.innerHTML = lista.length ? lista.map(n => {
+          const g = grupo(n.ts); const rot = g !== ult ? `<div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin:${ult ? '6px' : '0'} 0 -2px;">${g}</div>` : ''; ult = g;
+          return rot + card(n, true);
+        }).join('') + (historico.length > 3 ? `<button type="button" class="btn" style="font-size:12px; align-self:center;" onclick="window._histMais=!window._histMais; renderNotificationsModalContent();">${window._histMais ? 'Ver menos' : 'Ver mais (' + (historico.length - 3) + ')'}</button>` : '') : '<span class="muted" style="font-size:12px;">Nada no histórico.</span>';
+      }
 
       if (bdayBox) {
         const now = new Date();
@@ -5005,7 +5033,7 @@ function testarSom() {
 
       document.getElementById('formAdminNotice').addEventListener('submit', (e) => {
         e.preventDefault();
-        publicarComunicado(document.getElementById('noticeTitleInput'), document.getElementById('noticeMsgInput'));
+        publicarComunicado(document.getElementById('noticeTitleInput'), document.getElementById('noticeMsgInput'), document.getElementById('noticeTipo'), document.getElementById('noticeValid'));
       });
       document.getElementById('bmPublicar').addEventListener('click', () => {
         fecharBellMenu();
@@ -5017,7 +5045,7 @@ function testarSom() {
         e.preventDefault();
         const btn = document.getElementById('pubEnviar');
         btn.disabled = true;
-        const ok = await publicarComunicado(document.getElementById('pubTitulo'), document.getElementById('pubMsg'));
+        const ok = await publicarComunicado(document.getElementById('pubTitulo'), document.getElementById('pubMsg'), document.getElementById('pubTipo'), document.getElementById('pubValid'));
         btn.disabled = false;
         if (ok) document.getElementById('modalPublicar').close();
       });
