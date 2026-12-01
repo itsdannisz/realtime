@@ -2509,13 +2509,17 @@ async function executarCheckInInterno(forcarInicio = false, horaFixa = null) {
         grupoSaida.style.display = ''; campos.style.display = '';
         saidaEl.required = true;
         btn.textContent = 'Enviar para Aprovação';
-        document.getElementById('ajusteMotivo').placeholder = 'Ex: Falha na conexão ao iniciar ou esquecimento justificado...';
+                document.getElementById('ajusteMotivo').placeholder = 'Ex: Falha na conexão ao iniciar ou esquecimento justificado...';
       }
+
+      if (!em) {
         document.getElementById('ajusteBoxModo').style.display = '';
         document.getElementById('ajustePreviewVarios').innerHTML = '';
         ajusteSel.clear();
         calMes = { a: new Date().getFullYear(), m: new Date().getMonth() };
         aplicarModoAjuste();
+      }
+
       document.getElementById('modalSolicitarAjuste').showModal();
     }
     // ===== AJUSTE DE VÁRIOS DIAS (um lote, uma linha por dia) =====
@@ -2525,6 +2529,7 @@ async function executarCheckInInterno(forcarInicio = false, horaFixa = null) {
       return !!r && r.value === 'varios';
     }
     function aplicarModoAjuste() {
+            if (document.getElementById('formSolicitarAjuste').dataset.modo === 'andamento') return;
       const varios = modoAjusteVarios();
       document.getElementById('ajusteBlocoUm').hidden = varios;
       document.getElementById('ajusteBlocoVarios').hidden = !varios;
