@@ -391,6 +391,19 @@
       .punch-time { font-size: 18px; }
       .table-actions-bar > * { flex: 1 1 100%; }
     }
+    /* Comunicados: espaçamento, quebras de linha e barra de formatação */
+    .notif-card { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--card-sub); border: 1px solid var(--border-subtle); }
+    .notif-card-ico { font-size: 20px; line-height: 1.2; flex: 0 0 auto; margin-top: 1px; }
+    .notif-card-body { flex: 1; min-width: 0; }
+    .notif-card-title { font-size: 13.5px; font-weight: 700; color: var(--c-laranja); line-height: 1.35; overflow-wrap: anywhere; }
+    .notif-card-msg { font-size: 12.5px; line-height: 1.6; margin-top: 6px; white-space: pre-line; overflow-wrap: anywhere; color: var(--text-main); }
+    .notif-card-msg strong { font-weight: 700; color: var(--text-main); }
+    .notif-card-meta { font-size: 11px; margin-top: 8px; color: var(--text-muted); }
+    .notif-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; padding: 5px 6px; background: var(--card-sub); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+    .notif-tool-btn { background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--text-main); cursor: pointer; font-size: 13px; padding: 3px 6px; line-height: 1.2; font-family: inherit; }
+    .notif-tool-btn:hover { background: var(--card-white); border-color: var(--border-color); }
+    .notif-tool-sep { width: 1px; height: 16px; background: var(--border-color); margin: 0 2px; }
+    .notif-count { margin-left: auto; font-size: 11px; color: var(--text-dim); font-family: var(--font-mono); padding-right: 4px; }
   </style>
 </head>
 <body>
@@ -2054,7 +2067,7 @@
     // Publica um comunicado para a equipe (usado pela Central e pelo botão do sino)
     async function publicarComunicado(inTitulo, inMsg, selTipo, selValid) {
       const title = inTitulo.value.trim().slice(0, 120);
-      const message = inMsg.value.trim().slice(0, 1000);
+      const message = inMsg.value.trim().slice(0, 1500);
       if (!title || !message) return false;
       if (!isAdminUser) { showToast('Só a gestão pode publicar comunicados.'); return false; }
       if (!sbClient || currentUserId === 'guest') { showToast('Entre com a sua conta para publicar comunicados.'); return false; }
@@ -2066,6 +2079,7 @@
       if (error && /column|schema/i.test(error.message || '')) ({ error } = await sbClient.from('bh_announcements').insert({ title, message }));
       if (error) { showToast('Não consegui publicar: ' + (error.message || 'sem permissão')); return false; }
       inTitulo.value = ''; inMsg.value = '';
+      inMsg.dispatchEvent(new Event('input', { bubbles: true }));
       await loadAnnouncements();
       showToast('Toda a equipe já pode ver na lista de notificações.', { title: 'Comunicado publicado!' });
       return true;
@@ -2104,7 +2118,7 @@
         b.type = 'button'; b.className = 'bm-item k-' + n.tipo + (novo ? ' novo' : '');
         b.innerHTML = `<span class="bm-ico">${ICON_BELL_ITEM[n.tipo] || TOAST_ICONES.info}</span><span class="bm-txt"><div class="bm-title"></div><div class="bm-sub"></div></span>` +
           (novo ? '<span class="bm-pill">Novo</span>' : _svg('<path d="M9 6l6 6-6 6"/>').replace('<svg', '<svg class="bm-chev"'));
-        b.querySelector('.bm-title').textContent = _semEmoji(n.title);
+        b.querySelector('.bm-title').textContent = n.tipo === 'bday' ? _semEmoji(n.title) : n.title;
         b.querySelector('.bm-sub').textContent = n.tipo === 'bday' ? 'Aniversário • Hoje' : `Aviso da gestão • ${_haQuanto(n.ts)}`;
         b.addEventListener('click', () => { if (novo) marcarNotifLida(n.key); fecharBellMenu(); abrirCentralNotificacoes(); });
         box.appendChild(b);
@@ -4770,18 +4784,26 @@ function testarSom() {
       const fmt = (ts) => ts ? new Date(ts).toLocaleDateString('pt-BR') + ' ' + new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       const ICON = { aviso: '📢', reuniao: '📅', novidade: '✨' };
       const card = (n, lida) => {
+        const formatarMsgNotif = (txt) => esc(String(txt || '').replace(/^\s*-\s+/gm, '• '))
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^\*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+      const card = (n, lida) => {
         const del = (isAdminUser && n.tipo === 'aviso')
           ? `<button class="btn" style="padding:2px 6px; color:var(--neg);" title="Apagar para toda a equipe" aria-label="Apagar para toda a equipe" data-id="${esc(n.id)}" onclick="deleteAnnouncement(this.dataset.id)">🗑</button>` : '';
         const ok = lida ? '' : `<button class="btn" style="padding:2px 6px;" title="Marcar como lida" data-key="${esc(n.key)}" onclick="marcarNotifLida(this.dataset.key)">✓</button>`;
         const ic = n.tipo === 'aviso' ? (ICON[n.sub] || '📢') : '🎂';
         const ate = n.expira ? ' · vale até ' + new Date(n.expira).toLocaleDateString('pt-BR') : '';
-        return `<div class="holiday-item" style="gap:10px; ${lida ? 'opacity:.65;' : ''}">
-          <span style="font-size:18px; align-self:flex-start;">${ic}</span>
-          <div style="flex:1;"><strong style="color:var(--c-laranja);">${esc(_semEmoji(n.title))}</strong>
-            <div style="font-size: 12px; margin-top:2px;">${esc(n.message)}</div>
-            <div class="muted" style="font-size: 11px; margin-top:3px;">${fmt(n.ts)}${ate}</div></div>
-          <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${del}</div></div>`;
-      };
+        const tituloExibir = n.tipo === 'bday' ? _semEmoji(n.title) : n.title;
+        return `<div class="notif-card" style="${lida ? 'opacity:.65;' : ''}">
+          <span class="notif-card-ico">${ic}</span>
+          <div class="notif-card-body">
+            <div class="notif-card-title">${esc(tituloExibir)}</div>
+            <div class="notif-card-msg">${formatarMsgNotif(n.message)}</div>
+            <div class="notif-card-meta">${fmt(n.ts)}${ate}</div>
+          </div>
+          <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${del}</div>
+        </div>`;
+            };
       const grupo = (ts) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return ts >= d0.getTime() ? 'Hoje' : (ts >= d0.getTime() - 6 * 86400000 ? 'Esta semana' : 'Anteriores'); };
 
       if (noticeBox) noticeBox.innerHTML = novas.length ? novas.sort((a, b) => b.ts - a.ts).map(n => card(n, false)).join('') : '<span class="muted" style="font-size:12px;">Nenhuma notificação nova.</span>';
