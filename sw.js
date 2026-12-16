@@ -2,6 +2,7 @@
    - Páginas: tenta a internet primeiro (sempre a versão mais nova) e usa a cópia guardada se estiver offline.
    - Arquivos de apoio (ícones, fontes, biblioteca do Supabase): usa a cópia guardada e atualiza em segundo plano.
    - NUNCA guarda chamadas ao Supabase nem à detecção de IP: os dados sempre vêm ao vivo. */
+importScripts('sw-avisos.js');
 const VERSAO = 'realtime-v2';
 const BASE = [
   './',
