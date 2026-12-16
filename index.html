@@ -2065,23 +2065,64 @@
     }
 
     // Publica um comunicado para a equipe (usado pela Central e pelo botão do sino)
+   let editandoAvisoId = null;
+    function editarComunicado(id) {
+      if (!isAdminUser) return;
+      const a = (sharedAnnouncements || []).find(x => String(x.id) === String(id));
+      if (!a) { showToast('Não encontrei esse comunicado.'); return; }
+      editandoAvisoId = a.id;
+      const m = document.getElementById('modalPublicar');
+      m.querySelector('h3').textContent = 'Editar comunicado';
+      document.getElementById('pubEnviar').textContent = 'Salvar alterações';
+      document.getElementById('pubTitulo').value = a.title || '';
+      const msgEl = document.getElementById('pubMsg');
+      msgEl.value = a.message || '';
+      msgEl.dispatchEvent(new Event('input', { bubbles: true }));
+      const selTipo = document.getElementById('pubTipo');
+      if (selTipo && a.tipo) selTipo.value = a.tipo;
+      const selValid = document.getElementById('pubValid');
+      if (selValid) {
+        let opt = selValid.querySelector('option[value="manter"]');
+        if (!opt) { opt = document.createElement('option'); opt.value = 'manter'; opt.textContent = 'Manter prazo atual'; selValid.prepend(opt); }
+        selValid.value = 'manter';
+      }
+      const mn = document.getElementById('modalNotificacoes');
+      if (mn && mn.open) mn.close();
+      m.showModal();
+      msgEl.focus();
+    }
+
     async function publicarComunicado(inTitulo, inMsg, selTipo, selValid) {
+      const editId = (inTitulo.id === 'pubTitulo') ? editandoAvisoId : null;
       const title = inTitulo.value.trim().slice(0, 120);
-      const message = inMsg.value.trim().slice(0, 1500);
+      const message = inMsg.value.trim().slice(0, 2000);
       if (!title || !message) return false;
       if (!isAdminUser) { showToast('Só a gestão pode publicar comunicados.'); return false; }
       if (!sbClient || currentUserId === 'guest') { showToast('Entre com a sua conta para publicar comunicados.'); return false; }
       const tipo = selTipo ? selTipo.value : 'aviso';
-      const dias = selValid ? parseInt(selValid.value, 10) : 0;
+      const valSel = selValid ? selValid.value : '0';
       const extra = { tipo };
-      if (dias > 0) { const f = new Date(); f.setDate(f.getDate() + dias - 1); f.setHours(23, 59, 59, 0); extra.expira_em = f.toISOString(); }
-      let { error } = await sbClient.from('bh_announcements').insert({ title, message, ...extra });
-      if (error && /column|schema/i.test(error.message || '')) ({ error } = await sbClient.from('bh_announcements').insert({ title, message }));
-      if (error) { showToast('Não consegui publicar: ' + (error.message || 'sem permissão')); return false; }
+      if (valSel !== 'manter') {
+        const dias = parseInt(valSel, 10) || 0;
+        if (dias > 0) { const f = new Date(); f.setDate(f.getDate() + dias - 1); f.setHours(23, 59, 59, 0); extra.expira_em = f.toISOString(); }
+        else if (editId !== null) { extra.expira_em = null; }
+      }
+      let res;
+      if (editId !== null) {
+        res = await sbClient.from('bh_announcements').update({ title, message, ...extra }).eq('id', editId).select('id');
+        if (res.error && /column|schema/i.test(res.error.message || '')) res = await sbClient.from('bh_announcements').update({ title, message }).eq('id', editId).select('id');
+        if (res.error) { showToast('Não consegui editar: ' + (res.error.message || 'sem permissão'), { tone: 'error' }); return false; }
+        if (!res.data || res.data.length === 0) { showToast('O Supabase bloqueou a edição (falta permissão UPDATE em bh_announcements).', { tone: 'error' }); return false; }
+        editandoAvisoId = null;
+      } else {
+        res = await sbClient.from('bh_announcements').insert({ title, message, ...extra });
+        if (res.error && /column|schema/i.test(res.error.message || '')) res = await sbClient.from('bh_announcements').insert({ title, message });
+        if (res.error) { showToast('Não consegui publicar: ' + (res.error.message || 'sem permissão')); return false; }
+      }
       inTitulo.value = ''; inMsg.value = '';
       inMsg.dispatchEvent(new Event('input', { bubbles: true }));
       await loadAnnouncements();
-      showToast('Toda a equipe já pode ver na lista de notificações.', { title: 'Comunicado publicado!' });
+      showToast(editId !== null ? 'As alterações já estão no ar.' : 'Toda a equipe já pode ver na lista de notificações.', { title: editId !== null ? 'Comunicado atualizado!' : 'Comunicado publicado!' });
       return true;
     }
 
@@ -4787,21 +4828,23 @@ function testarSom() {
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/(^|[^\*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
       const card = (n, lida) => {
-        const del = (isAdminUser && n.tipo === 'aviso')
-          ? `<button class="btn" style="padding:2px 6px; color:var(--neg);" title="Apagar para toda a equipe" aria-label="Apagar para toda a equipe" data-id="${esc(n.id)}" onclick="deleteAnnouncement(this.dataset.id)">🗑</button>` : '';
-        const ok = lida ? '' : `<button class="btn" style="padding:2px 6px;" title="Marcar como lida" data-key="${esc(n.key)}" onclick="marcarNotifLida(this.dataset.key)">✓</button>`;
-        const ic = n.tipo === 'aviso' ? (ICON[n.sub] || '📢') : '🎂';
-        const ate = n.expira ? ' · vale até ' + new Date(n.expira).toLocaleDateString('pt-BR') : '';
-        const tituloExibir = n.tipo === 'bday' ? _semEmoji(n.title) : n.title;
-        return `<div class="notif-card" style="${lida ? 'opacity:.65;' : ''}">
-          <span class="notif-card-ico">${ic}</span>
-          <div class="notif-card-body">
-            <div class="notif-card-title">${esc(tituloExibir)}</div>
-            <div class="notif-card-msg">${formatarMsgNotif(n.message)}</div>
-            <div class="notif-card-meta">${fmt(n.ts)}${ate}</div>
-          </div>
-          <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${del}</div>
-        </div>`;
+       const del = (isAdminUser && n.tipo === 'aviso')
+       ? `<button class="btn" style="padding:2px 6px; color:var(--neg);" title="Apagar para toda a equipe" aria-label="Apagar para toda a equipe" data-id="${esc(n.id)}" onclick="deleteAnnouncement(this.dataset.id)">🗑</button>` : '';
+     const edit = (isAdminUser && n.tipo === 'aviso')
+       ? `<button class="btn" style="padding:2px 6px;" title="Editar comunicado" aria-label="Editar comunicado" data-id="${esc(n.id)}" onclick="editarComunicado(this.dataset.id)">✏️</button>` : '';
+     const ok = lida ? '' : `<button class="btn" style="padding:2px 6px;" title="Marcar como lida" data-key="${esc(n.key)}" onclick="marcarNotifLida(this.dataset.key)">✓</button>`;
+     const ic = n.tipo === 'aviso' ? (ICON[n.sub] || '📢') : '🎂';
+     const ate = n.expira ? ' · vale até ' + new Date(n.expira).toLocaleDateString('pt-BR') : '';
+     const tituloExibir = n.tipo === 'bday' ? _semEmoji(n.title) : n.title;
+     return `<div class="notif-card" style="${lida ? 'opacity:.65;' : ''}">
+       <span class="notif-card-ico">${ic}</span>
+       <div class="notif-card-body">
+         <div class="notif-card-title">${esc(tituloExibir)}</div>
+         <div class="notif-card-msg">${formatarMsgNotif(n.message)}</div>
+         <div class="notif-card-meta">${fmt(n.ts)}${ate}</div>
+       </div>
+       <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${edit}${del}</div>
+     </div>`;
       };
       const grupo = (ts) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return ts >= d0.getTime() ? 'Hoje' : (ts >= d0.getTime() - 6 * 86400000 ? 'Esta semana' : 'Anteriores'); };
 
@@ -5062,12 +5105,22 @@ function testarSom() {
         e.preventDefault();
         publicarComunicado(document.getElementById('noticeTitleInput'), document.getElementById('noticeMsgInput'), document.getElementById('noticeTipo'), document.getElementById('noticeValid'));
       });
-      document.getElementById('bmPublicar').addEventListener('click', () => {
-        fecharBellMenu();
-        const m = document.getElementById('modalPublicar');
-        if (!m.open) m.showModal();
-        document.getElementById('pubTitulo').focus();
-      });
+    document.getElementById('bmPublicar').addEventListener('click', () => {
+     fecharBellMenu();
+     editandoAvisoId = null;
+     const m = document.getElementById('modalPublicar');
+     m.querySelector('h3').textContent = 'Publicar comunicado';
+     document.getElementById('pubEnviar').textContent = 'Publicar';
+     const selValid = document.getElementById('pubValid');
+     const opt = selValid && selValid.querySelector('option[value="manter"]');
+     if (opt) opt.remove();
+     document.getElementById('pubTitulo').value = '';
+     const msgEl = document.getElementById('pubMsg');
+     msgEl.value = '';
+     msgEl.dispatchEvent(new Event('input', { bubbles: true }));
+     if (!m.open) m.showModal();
+     document.getElementById('pubTitulo').focus();
+   });
       document.getElementById('formPublicar').addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = document.getElementById('pubEnviar');
