@@ -1,6 +1,6 @@
 // RealTime: aviso de atualização, alarme de fim de expediente e push
 (() => {
-  const VAPID_PUBLICA = 'COLE_AQUI_SUA_CHAVE_PUBLICA_VAPID';
+  const VAPID_PUBLICA = 'BF3I2sxgEYgH3GMPfCcmFvXICqDBX5KoskKu9oWfO0JC1bpZbnDvjxHVKmmNmGBDFHkbiXOHepoEsnD3Uz7m3qA';
   const $ = (id) => document.getElementById(id);
   const logado = () => sbClient && currentUserId !== 'guest';
 
