@@ -4783,8 +4783,7 @@ function testarSom() {
 
       const fmt = (ts) => ts ? new Date(ts).toLocaleDateString('pt-BR') + ' ' + new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       const ICON = { aviso: '📢', reuniao: '📅', novidade: '✨' };
-      const card = (n, lida) => {
-        const formatarMsgNotif = (txt) => esc(String(txt || '').replace(/^\s*-\s+/gm, '• '))
+      const formatarMsgNotif = (txt) => esc(String(txt || '').replace(/^\s*-\s+/gm, '• '))
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/(^|[^\*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
       const card = (n, lida) => {
@@ -4803,7 +4802,7 @@ function testarSom() {
           </div>
           <div style="display:flex; gap:4px; align-self:flex-start;">${ok}${del}</div>
         </div>`;
-            };
+      };
       const grupo = (ts) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return ts >= d0.getTime() ? 'Hoje' : (ts >= d0.getTime() - 6 * 86400000 ? 'Esta semana' : 'Anteriores'); };
 
       if (noticeBox) noticeBox.innerHTML = novas.length ? novas.sort((a, b) => b.ts - a.ts).map(n => card(n, false)).join('') : '<span class="muted" style="font-size:12px;">Nenhuma notificação nova.</span>';
