@@ -5848,5 +5848,16 @@ table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px
       });
     }
   </script>
+  <script>
+    // Registra o service worker (necessário para o botão "Instalar" do Edge/Chrome)
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+  <script src="avisos.js"></script>
+</body>
+</html>
 </body>
 </html>
